@@ -1,6 +1,5 @@
 # kr-rfp-parser
 
-[Korean](README.ko.md)
 
 A rule-based parser for Korean public-procurement bid notices (KONEPS/G2B).
 It pulls notice number, title, agencies, amounts, evaluation weights, licence
