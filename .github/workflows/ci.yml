@@ -26,3 +26,8 @@ jobs:
 
       - name: Run tests
         run: python -m pytest
+
+      - name: Run benchmark
+        if: matrix.python-version == '3.12'
+        run: python benchmarks/run_benchmark.py --iterations 50
+
