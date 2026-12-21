@@ -1,0 +1,391 @@
+"""Top-level parsing and validation for bid notice text."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .dates import ParsedDeadline, parse_deadline
+from .extractors import (
+    LabeledValue,
+    extract_labeled_fields,
+    find_notice_id,
+    first_by_field,
+    notice_id_from_label,
+)
+from .licenses import extract_licenses
+from .money import (
+    AmountParseError,
+    base_amount_from_estimate,
+    estimate_from_base_amount,
+    parse_krw_amount,
+)
+from .ratios import LabeledRatio, parse_eval_ratio
+from .models import ParseIssue, RfpNotice
+from .rules import parse_joint_supply, parse_subcontracting
+from .text import normalize_text
+
+_STRONG_DEADLINE_WORDS = (
+    "입찰마감",
+    "투찰마감",
+    "제출 마감",
+    "제출마감",
+    "전자입찰서",
+    "입찰서 제출",
+)
+_WEAK_DEADLINE_WORDS = ("마감일시", "제출기한", "마감")
+
+
+def parse_notice_dict(text: str) -> dict[str, Any]:
+    """Parse text and return the JSON-ready dictionary."""
+    return parse_notice(text).to_dict()
+
+
+def parse_notice(text: str) -> RfpNotice:
+    """Parse one bid notice text into an :class:`RfpNotice`.
+
+    The parser is purely rule-based: it never calls a model and returns the
+    same output for the same input.
+    """
+    normalized = normalize_text(text)
+    labeled = extract_labeled_fields(normalized)
+    first = first_by_field(labeled)
+    notice = RfpNotice()
+    issues: list[ParseIssue] = []
+
+    _parse_identity(first, normalized, notice, issues)
+    _parse_money(first, notice, issues)
+    _parse_deadline(first, normalized, notice, issues)
+    _parse_ratio(first, normalized, notice, issues)
+    _parse_licenses(normalized, notice, issues)
+    _parse_rules(normalized, notice, issues)
+
+    notice.issues = issues
+    return notice
+
+
+def _parse_identity(
+    first: dict[str, LabeledValue],
+    normalized: str,
+    notice: RfpNotice,
+    issues: list[ParseIssue],
+) -> None:
+    if "notice_id" in first:
+        notice_id = notice_id_from_label(first["notice_id"].value)
+        if notice_id is not None:
+            notice.notice_id = notice_id
+        else:
+            issues.append(
+                ParseIssue(
+                    level="error",
+                    code="INVALID_NOTICE_ID",
+                    field="notice_id",
+                    message=f"공고번호 형식을 해석하지 못했습니다: {first['notice_id'].value!r}",
+                )
+            )
+    else:
+        notice_id = find_notice_id(normalized)
+        if notice_id is not None:
+            notice.notice_id = notice_id
+        else:
+            issues.append(
+                ParseIssue(
+                    level="error",
+                    code="MISSING_NOTICE_ID",
+                    field="notice_id",
+                    message="공고번호를 찾지 못했습니다",
+                )
+            )
+
+    if "title" in first:
+        title = first["title"].value.strip().strip("\"'").strip()
+        if title:
+            notice.title = title
+    if notice.title is None:
+        issues.append(
+            ParseIssue(
+                level="error",
+                code="MISSING_TITLE",
+                field="title",
+                message="공고명을 찾지 못했습니다",
+            )
+        )
+
+    if "agency" in first:
+        notice.agency = first["agency"].value.strip() or None
+    if "demand_agency" in first:
+        notice.demand_agency = first["demand_agency"].value.strip() or None
+    if notice.agency is None:
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="MISSING_AGENCY",
+                field="agency",
+                message="발주기관 또는 공고기관을 찾지 못했습니다",
+            )
+        )
+
+
+def _parse_money(
+    first: dict[str, LabeledValue],
+    notice: RfpNotice,
+    issues: list[ParseIssue],
+) -> None:
+    for field, attr, attr_name in (
+        ("estimated_price", "estimated_price_krw", "estimated_price_krw"),
+        ("base_amount", "base_amount_krw", "base_amount_krw"),
+    ):
+        item = first.get(field)
+        if item is None:
+            continue
+        try:
+            amount = parse_krw_amount(item.value)
+        except AmountParseError as exc:
+            issues.append(
+                ParseIssue(
+                    level="error",
+                    code="INVALID_AMOUNT",
+                    field=attr_name,
+                    message=str(exc),
+                )
+            )
+            continue
+        setattr(notice, attr, amount)
+
+    estimate = notice.estimated_price_krw
+    base = notice.base_amount_krw
+    if estimate is None and base is None:
+        if "estimated_price" not in first and "base_amount" not in first:
+            issues.append(
+                ParseIssue(
+                    level="error",
+                    code="MISSING_PRICE",
+                    field="estimated_price_krw",
+                    message="추정가격과 기초금액을 모두 찾지 못했습니다",
+                )
+            )
+        return
+    if estimate is not None and base is None:
+        notice.base_amount_krw = base_amount_from_estimate(estimate)
+        notice.derived_fields.append("base_amount_krw")
+    elif base is not None and estimate is None:
+        notice.estimated_price_krw = estimate_from_base_amount(base)
+        notice.derived_fields.append("estimated_price_krw")
+    elif estimate is not None and base is not None:
+        expected = base_amount_from_estimate(estimate)
+        if abs(base - expected) > 1:
+            issues.append(
+                ParseIssue(
+                    level="warning",
+                    code="MONEY_INCONSISTENT",
+                    field="base_amount_krw",
+                    message=(
+                        f"추정가격 {estimate:,}원의 110%는 {expected:,}원인데 "
+                        f"기초금액이 {base:,}원으로 표기되어 있습니다"
+                    ),
+                )
+            )
+
+
+def _parse_deadline(
+    first: dict[str, LabeledValue],
+    normalized: str,
+    notice: RfpNotice,
+    issues: list[ParseIssue],
+) -> None:
+    deadline_raw: str | None = None
+    parsed: ParsedDeadline | None = None
+
+    if "deadline" in first:
+        deadline_raw = first["deadline"].value
+        parsed = parse_deadline(deadline_raw)
+
+    if parsed is None:
+        scanned = _scan_deadline_lines(normalized)
+        if scanned is not None:
+            line_text, parsed = scanned
+            if deadline_raw is None:
+                deadline_raw = line_text
+
+    if parsed is None:
+        if "deadline" in first:
+            issues.append(
+                ParseIssue(
+                    level="error",
+                    code="INVALID_DEADLINE",
+                    field="deadline",
+                    message=f"마감일시를 해석하지 못했습니다: {deadline_raw!r}",
+                )
+            )
+        else:
+            issues.append(
+                ParseIssue(
+                    level="error",
+                    code="MISSING_DEADLINE",
+                    field="deadline",
+                    message="입찰서 제출 마감일시를 찾지 못했습니다",
+                )
+            )
+        return
+
+    notice.deadline = parsed.to_iso()
+    notice.deadline_raw = (deadline_raw or parsed.raw).strip()
+    if not parsed.has_time:
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="DEADLINE_TIME_MISSING",
+                field="deadline",
+                message="마감일에 시각이 표기되지 않았습니다",
+            )
+        )
+    if parsed.weekday_matches is False:
+        from .dates import WEEKDAY_CHARS
+
+        actual = WEEKDAY_CHARS[parsed.value.weekday()]
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="WEEKDAY_MISMATCH",
+                field="deadline",
+                message=(
+                    f"표기된 요일({parsed.annotated_weekday})이 "
+                    f"실제 요일({actual})과 다릅니다"
+                ),
+            )
+        )
+
+
+def _scan_deadline_lines(
+    normalized: str,
+) -> tuple[str, ParsedDeadline] | None:
+    candidates: list[tuple[int, str, ParsedDeadline]] = []
+    for raw_line in normalized.split("\n"):
+        line = re.sub(r"\s+", " ", raw_line).strip()
+        if not line:
+            continue
+        if "공고마감" in line or "게시" in line:
+            continue
+        is_strong = any(word in line for word in _STRONG_DEADLINE_WORDS)
+        is_weak = any(word in line for word in _WEAK_DEADLINE_WORDS)
+        if not (is_strong or is_weak):
+            continue
+        parsed = parse_deadline(line)
+        if parsed is not None:
+            candidates.append((0 if is_strong else 1, line, parsed))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    _rank, line, parsed = candidates[0]
+    return line, parsed
+
+
+def _labeled_ratio(item: LabeledValue | None) -> LabeledRatio | None:
+    if item is None:
+        return None
+    return LabeledRatio(value=item.value, label=item.raw_label)
+
+
+def _parse_ratio(
+    first: dict[str, LabeledValue],
+    normalized: str,
+    notice: RfpNotice,
+    issues: list[ParseIssue],
+) -> None:
+    result = parse_eval_ratio(
+        normalized,
+        tech_labeled=_labeled_ratio(first.get("tech_ratio")),
+        price_labeled=_labeled_ratio(first.get("price_ratio")),
+    )
+    if result.ratio is not None:
+        notice.eval_ratio = result.ratio
+    if result.scaled:
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="EVAL_RATIO_SCALED",
+                field="eval_ratio",
+                message=(
+                    f"기술:가격 비율의 합이 {result.raw_sum:g}이어서 "
+                    "100 기준으로 환산했습니다"
+                ),
+            )
+        )
+
+    tech = notice.eval_ratio.tech_percent
+    price = notice.eval_ratio.price_percent
+    if tech is None and price is None:
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="MISSING_EVAL_RATIO",
+                field="eval_ratio",
+                message="기술/가격 평가 비율을 찾지 못했습니다",
+            )
+        )
+    elif tech is None or price is None:
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="EVAL_RATIO_INCOMPLETE",
+                field="eval_ratio",
+                message="기술/가격 중 한쪽 평가 비율만 찾았습니다",
+            )
+        )
+    elif abs(tech + price - 100) > 0.01:
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="EVAL_RATIO_SUM",
+                field="eval_ratio",
+                message=f"기술+가격 비율의 합이 {tech + price:g}%입니다 (100%가 아님)",
+            )
+        )
+
+
+def _parse_licenses(
+    normalized: str,
+    notice: RfpNotice,
+    issues: list[ParseIssue],
+) -> None:
+    notice.required_licenses = extract_licenses(normalized)
+    if not notice.required_licenses:
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code="MISSING_LICENSES",
+                field="required_licenses",
+                message="4자리 업종코드(면허 요건)를 찾지 못했습니다",
+            )
+        )
+
+
+def _parse_rules(
+    normalized: str,
+    notice: RfpNotice,
+    issues: list[ParseIssue],
+) -> None:
+    for field, parsed in (
+        ("joint_supply", parse_joint_supply(normalized)),
+        ("subcontracting", parse_subcontracting(normalized)),
+    ):
+        setattr(notice, field, parsed.result)
+        if parsed.result.status == "unspecified":
+            issues.append(
+                ParseIssue(
+                    level="warning",
+                    code="RULE_UNSPECIFIED",
+                    field=field,
+                    message="공동수급/하도급 허용 여부를 문장에서 판별하지 못했습니다",
+                )
+            )
+        elif parsed.conflicts:
+            issues.append(
+                ParseIssue(
+                    level="warning",
+                    code="RULE_CONFLICT",
+                    field=field,
+                    message="서로 다른 내용의 문장이 함께 있습니다: "
+                    + " | ".join(parsed.conflicts),
+                )
+            )
