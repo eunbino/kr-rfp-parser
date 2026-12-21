@@ -28,7 +28,7 @@ def read_input(path: str) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="kr-rfp-parser",
+        prog="kr-rfp-parse",
         description="한국 공공입찰 공고문 텍스트에서 핵심 필드를 규칙 기반으로 추출합니다.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")

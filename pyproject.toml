@@ -14,7 +14,13 @@ keywords = ["korea", "procurement", "rfp", "parser", "g2b", "koneps", "cli"]
 dependencies = []
 
 [project.scripts]
+kr-rfp-parse = "kr_rfp_parser.cli:main"
 kr-rfp-parser = "kr_rfp_parser.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/eunbino/kr-rfp-parser"
+Issues = "https://github.com/eunbino/kr-rfp-parser/issues"
+Changelog = "https://github.com/eunbino/kr-rfp-parser/releases"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
