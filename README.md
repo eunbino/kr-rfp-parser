@@ -1,18 +1,68 @@
 # kr-rfp-parser
 
-한국 공공입찰 공고문 텍스트에서 공고번호, 공고명, 발주기관, 추정가격·기초금액, 기술/가격 평가 비율, 업종코드, 공동수급·하도급 조건, 마감일시를 추출해 JSON으로 만드는 규칙 기반 파서입니다.
+[English](README.en.md)
 
-## 문제
+나라장터(KONEPS/G2B) 공고문 텍스트에서 공고번호, 공고명, 기관, 금액, 평가 비율, 업종코드, 공동수급·하도급 조건, 마감일시를 뽑아 JSON으로 바꾸는 규칙 기반 파서입니다. 정규식과 고정 규칙만 사용하고 외부 API·모델·네트워크를 호출하지 않으므로 같은 입력에는 항상 같은 JSON이 나옵니다.
 
-나라장터 공고문은 같은 항목이라도 문서마다 표기가 다릅니다. 금액은 `180,000,000원`, `1억 8천만원`처럼 섞여 있고, 마감일시는 `2026. 12. 30. (수) 10:00`과 `2027년 1월 5일 오후 2시`가 함께 쓰입니다. 평가 비율도 `기술평가 비율 : 80%` 두 줄로 나오거나 `기술:가격 = 7:3` 한 줄로 나옵니다.
+```bash
+pip install .
+kr-rfp-parse parse fixtures/sample_software_bid.txt --pretty
+```
 
-사람이 눈으로 읽는 대신 반복 작업(공고 목록 정리, 입찰 가능 여부 1차 필터, 마감 알림)에 쓰려면 표기 차이를 흡수해 같은 스키마로 바꿔 주는 단계가 필요합니다. 이 패키지는 그 단계만 합니다. 외부 API, 모델 호출, 네트워크 접근 없이 정규식과 고정 규칙만 사용하므로 같은 입력에는 항상 같은 결과가 나옵니다.
+```json
+{
+  "notice_id": "R26BK01548732-01",
+  "title": "2027년 민원포털 통합 유지관리 용역",
+  "agency": "한빛시청 정보통신과",
+  "estimated_price_krw": 180000000,
+  "base_amount_krw": 198000000,
+  "eval_ratio": {"tech_percent": 80, "price_percent": 20},
+  "required_licenses": [{"code": "1468", "name": "소프트웨어사업자"}],
+  "deadline": "2026-12-30T10:00:00"
+}
+```
 
-## 추출 항목
+(전체 필드는 아래 표와 `benchmarks/expected/` 참고)
+
+## 설치
+
+Python 3.10 이상. 런타임 의존성은 없습니다.
+
+```bash
+pip install .            # 사용
+pip install -e ".[dev]"  # 개발 (pytest 포함)
+```
+
+## CLI
+
+```bash
+kr-rfp-parse parse notice.txt --pretty    # 파일
+cat notice.txt | kr-rfp-parse parse -      # 표준입력
+kr-rfp-parse parse notice.txt --strict     # error 이슈가 있으면 종료 코드 1
+python -m kr_rfp_parser parse notice.txt   # 모듈 실행
+```
+
+- 입력 파일은 UTF-8(BOM 포함)을 먼저 읽고, 실패하면 CP949로 읽습니다.
+- 종료 코드: `0` 정상, `1` `--strict`에서 error 이슈 있음, `2` 파일·인코딩·인자 오류
+- `kr-rfp-parser`는 예전 스크립트 이름으로 계속 동작합니다.
+
+파이썬 API:
+
+```python
+from kr_rfp_parser import parse_notice, parse_notice_dict
+
+notice = parse_notice(text)
+for issue in notice.issues:
+    print(issue.level, issue.code, issue.message)
+
+data = parse_notice_dict(text)  # JSON 직렬화 가능한 dict
+```
+
+## 출력 필드
 
 | JSON 필드 | 내용 |
 | --- | --- |
-| `notice_id` | 공고번호 (`R26BK01548732-01`, `20261221045-00` 형식) |
+| `notice_id` | 공고번호 (`R26BK01548732-01`, `20261221045-00`, `R26BK02011987` 형식) |
 | `title` | 공고명 |
 | `agency` / `demand_agency` | 발주·공고기관 / 수요기관 |
 | `estimated_price_krw` | 추정가격 (원, 부가가치세 제외) |
@@ -24,85 +74,6 @@
 | `rules.subcontracting` | 하도급: 같은 4-state + 근거 문장 |
 | `deadline` | 마감일시 ISO 8601 (Asia/Seoul 기준, 시간대 표기 없는 로컬 시각) |
 | `issues` | 검증 결과 (`error` / `warning`, 코드, 필드, 메시지) |
-
-## 설치
-
-Python 3.10 이상이 필요하며 런타임 의존성은 없습니다.
-
-```bash
-pip install .
-```
-
-개발용(테스트 포함):
-
-```bash
-pip install -e ".[dev]"
-```
-
-## 사용법
-
-```bash
-kr-rfp-parser parse fixtures/sample_software_bid.txt --pretty
-cat notice.txt | kr-rfp-parser parse -
-kr-rfp-parser parse notice.txt --strict
-```
-
-`python -m kr_rfp_parser`로도 같은 명령을 실행합니다.
-
-- `--pretty`: JSON 들여쓰기 출력
-- `--strict`: `error` 등급 이슈가 있으면 종료 코드 1
-- 입력 파일은 UTF-8(BOM 포함)을 먼저 읽고, 실패하면 CP949로 읽습니다.
-- 종료 코드: `0` 정상, `1` `--strict` 검증 오류, `2` 파일/인코딩/인자 오류
-
-파이썬에서 직접 호출:
-
-```python
-from kr_rfp_parser import parse_notice, parse_notice_dict
-
-notice = parse_notice(open("notice.txt", encoding="utf-8").read())
-if notice.has_errors():
-    for issue in notice.issues:
-        print(issue.level, issue.code, issue.message)
-
-data = parse_notice_dict(text)  # JSON 직렬화 가능한 dict
-```
-
-## 출력 예시
-
-`fixtures/sample_software_bid.txt` 결과입니다.
-
-```json
-{
-  "schema_version": "1.0",
-  "notice_id": "R26BK01548732-01",
-  "title": "2027년 민원포털 통합 유지관리 용역",
-  "agency": "한빛시청 정보통신과",
-  "demand_agency": "한빛시청 민원봉사과",
-  "estimated_price_krw": 180000000,
-  "base_amount_krw": 198000000,
-  "derived_fields": [],
-  "eval_ratio": {
-    "tech_percent": 80,
-    "price_percent": 20
-  },
-  "required_licenses": [
-    {"code": "1468", "name": "소프트웨어사업자"}
-  ],
-  "rules": {
-    "joint_supply": {
-      "status": "not_allowed",
-      "evidence": "공동수급 : 공동수급체 구성은 불허합니다."
-    },
-    "subcontracting": {
-      "status": "allowed",
-      "evidence": "하도급 : 하도급은 허용합니다."
-    }
-  },
-  "deadline": "2026-12-30T10:00:00",
-  "deadline_raw": "2026. 12. 30. (수) 10:00",
-  "issues": []
-}
-```
 
 ## 파싱 규칙
 
@@ -125,7 +96,7 @@ data = parse_notice_dict(text)  # JSON 직렬화 가능한 dict
 - 괄호 안 주석은 금액 계산에서 제외합니다.
 - 지원하지 않음: `일금 오억원정` 같은 한글 수사, `백`·`십` 단위, 음수, 원 단위 미만
 
-추정가격만 있으면 `기초금액 = 추정가격 × 1.1`(원 단위 반올림, ROUND_HALF_UP)으로 계산하고 `derived_fields`에 남깁니다. 기초금액만 있으면 `추정가격 = 기초금액 ÷ 1.1`로 계산합니다. 두 값이 모두 있을 때 1원을 넘게 어긋나면 `MONEY_INCONSISTENT` 경고를 냅니다.
+추정가격만 있으면 `기초금액 = 추정가격 × 1.1`(원 단위 반올림, ROUND_HALF_UP)로 계산하고 `derived_fields`에 남깁니다. 기초금액만 있으면 `추정가격 = 기초금액 ÷ 1.1`로 계산합니다. 두 값이 모두 있을 때 1원을 넘게 어긋나면 `MONEY_INCONSISTENT` 경고를 냅니다.
 
 ### 평가 비율
 
@@ -183,23 +154,40 @@ data = parse_notice_dict(text)  # JSON 직렬화 가능한 dict
 | `RULE_UNSPECIFIED` | warning | 공동수급/하도급 허용 여부를 판별하지 못함 |
 | `RULE_CONFLICT` | warning | 서로 다른 판별 문장이 함께 있음 |
 
-## 제한사항
+## Benchmark
 
-- 표와 자유 서술이 섞인 첨부 RFP(제안요청서)의 과업 내용 이해가 아니라, 공고문에 반복되는 라벨·문장에서 필드를 꺼내는 도구입니다.
+`fixtures/`의 합성 공고 4건(12필드 × 4문서)을 손으로 라벨링한 정답(`benchmarks/expected/`)과 비교한 실측값입니다. naive 정규식 베이스라인(`benchmarks/baseline.py`)과 나란히 측정했습니다.
+
+| extractor | field precision | field recall | exact docs | median ms/doc | p95 ms/doc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| kr-rfp-parser | 1.000 (46/46) | 1.000 (46/46) | 4/4 | 0.215 | 0.226 |
+| naive regex baseline | 0.833 (25/30) | 0.543 (25/46) | 0/4 | 0.044 | 0.046 |
+
+Python 3.12.16, Linux x86_64, 300회 반복. 재현: `python benchmarks/run_benchmark.py`. 측정 조건과 해석은 [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)에 적어 두었습니다. 합성 픽스처 4건 기준이라 일반 정확도 주장은 아닙니다.
+
+## 설계 메모
+
+- 모델을 쓰지 않았습니다. 공고 1건이 0.2ms 안에 끝나고 키·비용·네트워크가 필요 없으며, 같은 입력에 같은 출력이 나와야 회귀 테스트로 고정할 수 있기 때문입니다. 대신 라벨 밖의 자유 서술은 못 읽습니다.
+- 금액이 한쪽만 있으면 `추정가격 × 1.1 = 기초금액` 규칙으로 계산하되, 계산한 필드를 `derived_fields`에 남겨 원문에 있던 값과 섞이지 않게 합니다.
+- 공동수급·하도급은 불리언이 아니라 근거 문장(`evidence`)을 같이 남깁니다. 판정이 틀렸을 때 원문 문장에서 바로 확인할 수 있어야 합니다.
+- 더 긴 이유와 버린 대안은 [`docs/decisions/`](docs/decisions/)에 기록해 두었습니다.
+
+## 다루지 않는 것
+
+- 첨부 RFP(제안요청서)의 과업 내용을 이해하는 도구가 아닙니다. 공고문에 반복되는 라벨과 문장에서 필드를 꺼내는 도구입니다.
 - PDF, HWP, XLSX 파일은 직접 읽지 않습니다. 텍스트로 변환한 뒤 입력하세요.
-- 표준 라벨 바깥의 자유 표현은 잡지 못합니다. 예를 들어 `예산은 1억원이다`처럼 라벨 없이 금액만 적히면 금액 필드는 비어 있습니다.
-- 업종코드는 4자리 코드와 이름을 문자 그대로 추출하는 단위이며, 나라장터 업종 마스터나 법령과 대조하지 않습니다.
-- 공휴일·영업일 계산은 이 패키지의 범위가 아닙니다.
+- `예산은 1억원이다`처럼 라벨 없이 금액만 적히면 금액 필드는 비어 있습니다.
+- 업종코드는 4자리 코드와 이름을 문자 그대로 추출하는 수준이며, 나라장터 업종 마스터나 법령과 대조하지 않습니다.
+- 공휴일·영업일 계산은 범위 밖입니다.
 - `fixtures/`의 기관명과 공고번호는 형식 확인을 위해 만든 가상 예시이며 실제 공고가 아닙니다.
 
-## 테스트
+## 개발
 
 ```bash
+pip install -e ".[dev]"
 python -m pytest
 ```
 
-단위 테스트는 공고번호, 금액, 평가 비율, 날짜, 업종코드, 공동수급·하도급 규칙, 픽스처 4종 전체 파싱, CLI 입출력과 종료 코드를 다룹니다. GitHub Actions(`.github/workflows/ci.yml`)에서 Python 3.10–3.13으로 같은 테스트를 실행합니다.
+단위 테스트는 공고번호, 금액, 평가 비율, 날짜, 업종코드, 공동수급·하도급 규칙, 픽스처 4종의 정답 일치(`tests/test_golden.py`), CLI를 확인합니다. GitHub Actions(`.github/workflows/ci.yml`)에서 Python 3.10–3.13으로 테스트와 벤치마크를 실행합니다.
 
-## 라이선스
-
-MIT. `LICENSE` 파일을 참고하세요.
+MIT License · [이슈](https://github.com/eunbino/kr-rfp-parser/issues) · 문의 bidscope.kr@gmail.com
