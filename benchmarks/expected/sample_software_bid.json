@@ -1,0 +1,15 @@
+{
+  "fixture": "sample_software_bid.txt",
+  "notice_id": "R26BK01548732-01",
+  "title": "2027년 민원포털 통합 유지관리 용역",
+  "agency": "한빛시청 정보통신과",
+  "demand_agency": "한빛시청 민원봉사과",
+  "estimated_price_krw": 180000000,
+  "base_amount_krw": 198000000,
+  "tech_percent": 80,
+  "price_percent": 20,
+  "license_codes": ["1468"],
+  "joint_supply": "not_allowed",
+  "subcontracting": "allowed",
+  "deadline": "2026-12-30T10:00:00"
+}

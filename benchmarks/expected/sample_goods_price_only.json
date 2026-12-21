@@ -1,0 +1,15 @@
+{
+  "fixture": "sample_goods_price_only.txt",
+  "notice_id": "R26BK02011987",
+  "title": "2026년 사무용 노트북 40대 구매",
+  "agency": "한빛시청 총무과",
+  "demand_agency": null,
+  "estimated_price_krw": 58000000,
+  "base_amount_krw": 63800000,
+  "tech_percent": 0,
+  "price_percent": 100,
+  "license_codes": [],
+  "joint_supply": "not_allowed",
+  "subcontracting": "unspecified",
+  "deadline": "2027-01-05T14:00:00"
+}

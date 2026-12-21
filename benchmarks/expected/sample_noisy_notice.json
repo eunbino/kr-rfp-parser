@@ -1,0 +1,15 @@
+{
+  "fixture": "sample_noisy_notice.txt",
+  "notice_id": "R26BK03112233-02",
+  "title": "2027학년도 교육행정시스템 운영 및 기능개선 용역",
+  "agency": "다온교육청",
+  "demand_agency": "다온교육청 교육정보과",
+  "estimated_price_krw": 120000000,
+  "base_amount_krw": 132000000,
+  "tech_percent": 90,
+  "price_percent": 10,
+  "license_codes": ["1468", "0036"],
+  "joint_supply": "allowed",
+  "subcontracting": "not_allowed",
+  "deadline": "2027-01-12T10:30:00"
+}

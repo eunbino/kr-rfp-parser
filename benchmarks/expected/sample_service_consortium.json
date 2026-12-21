@@ -1,0 +1,15 @@
+{
+  "fixture": "sample_service_consortium.txt",
+  "notice_id": "20261221045-00",
+  "title": "2027년 도서관 자료관리시스템 구축 용역",
+  "agency": "다온교육청 시설지원과",
+  "demand_agency": "다온교육청 소속 공공도서관",
+  "estimated_price_krw": 200000000,
+  "base_amount_krw": 220000000,
+  "tech_percent": 70,
+  "price_percent": 30,
+  "license_codes": ["1468", "0036"],
+  "joint_supply": "allowed",
+  "subcontracting": "not_allowed",
+  "deadline": "2027-01-08T17:00:00"
+}
