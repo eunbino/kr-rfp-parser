@@ -1,4 +1,4 @@
-"""KONEPS industry code extraction (업종코드 / 면허 요건)."""
+"""KONEPS industry code extraction (licence requirements)."""
 
 from __future__ import annotations
 

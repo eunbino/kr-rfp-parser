@@ -80,7 +80,7 @@ def _parse_identity(
                     level="error",
                     code="INVALID_NOTICE_ID",
                     field="notice_id",
-                    message=f"공고번호 형식을 해석하지 못했습니다: {first['notice_id'].value!r}",
+                    message=f"Could not parse notice number: {first['notice_id'].value!r}",
                 )
             )
     else:
@@ -93,7 +93,7 @@ def _parse_identity(
                     level="error",
                     code="MISSING_NOTICE_ID",
                     field="notice_id",
-                    message="공고번호를 찾지 못했습니다",
+                    message="Notice number not found",
                 )
             )
 
@@ -107,7 +107,7 @@ def _parse_identity(
                 level="error",
                 code="MISSING_TITLE",
                 field="title",
-                message="공고명을 찾지 못했습니다",
+                message="Title not found",
             )
         )
 
@@ -121,7 +121,7 @@ def _parse_identity(
                 level="warning",
                 code="MISSING_AGENCY",
                 field="agency",
-                message="발주기관 또는 공고기관을 찾지 못했습니다",
+                message="Issuing agency not found",
             )
         )
 
@@ -161,7 +161,7 @@ def _parse_money(
                     level="error",
                     code="MISSING_PRICE",
                     field="estimated_price_krw",
-                    message="추정가격과 기초금액을 모두 찾지 못했습니다",
+                    message="Neither estimated price nor base amount found",
                 )
             )
         return
@@ -180,8 +180,8 @@ def _parse_money(
                     code="MONEY_INCONSISTENT",
                     field="base_amount_krw",
                     message=(
-                        f"추정가격 {estimate:,}원의 110%는 {expected:,}원인데 "
-                        f"기초금액이 {base:,}원으로 표기되어 있습니다"
+                        f"Estimated price {estimate:,} KRW x 1.1 is {expected:,} KRW, "
+                        f"but the base amount is stated as {base:,} KRW"
                     ),
                 )
             )
@@ -214,7 +214,7 @@ def _parse_deadline(
                     level="error",
                     code="INVALID_DEADLINE",
                     field="deadline",
-                    message=f"마감일시를 해석하지 못했습니다: {deadline_raw!r}",
+                    message=f"Could not parse deadline: {deadline_raw!r}",
                 )
             )
         else:
@@ -223,7 +223,7 @@ def _parse_deadline(
                     level="error",
                     code="MISSING_DEADLINE",
                     field="deadline",
-                    message="입찰서 제출 마감일시를 찾지 못했습니다",
+                    message="Bid submission deadline not found",
                 )
             )
         return
@@ -236,7 +236,7 @@ def _parse_deadline(
                 level="warning",
                 code="DEADLINE_TIME_MISSING",
                 field="deadline",
-                message="마감일에 시각이 표기되지 않았습니다",
+                message="Deadline has no time of day",
             )
         )
     if parsed.weekday_matches is False:
@@ -249,8 +249,8 @@ def _parse_deadline(
                 code="WEEKDAY_MISMATCH",
                 field="deadline",
                 message=(
-                    f"표기된 요일({parsed.annotated_weekday})이 "
-                    f"실제 요일({actual})과 다릅니다"
+                    f"Stated weekday ({parsed.annotated_weekday}) does not match "
+                    f"the actual weekday ({actual})"
                 ),
             )
         )
@@ -306,8 +306,8 @@ def _parse_ratio(
                 code="EVAL_RATIO_SCALED",
                 field="eval_ratio",
                 message=(
-                    f"기술:가격 비율의 합이 {result.raw_sum:g}이어서 "
-                    "100 기준으로 환산했습니다"
+                    f"Technical:price ratio sums to {result.raw_sum:g}; "
+                    "rescaled to 100"
                 ),
             )
         )
@@ -320,7 +320,7 @@ def _parse_ratio(
                 level="warning",
                 code="MISSING_EVAL_RATIO",
                 field="eval_ratio",
-                message="기술/가격 평가 비율을 찾지 못했습니다",
+                message="Evaluation ratio not found",
             )
         )
     elif tech is None or price is None:
@@ -329,7 +329,7 @@ def _parse_ratio(
                 level="warning",
                 code="EVAL_RATIO_INCOMPLETE",
                 field="eval_ratio",
-                message="기술/가격 중 한쪽 평가 비율만 찾았습니다",
+                message="Only one of technical/price ratio found",
             )
         )
     elif abs(tech + price - 100) > 0.01:
@@ -338,7 +338,7 @@ def _parse_ratio(
                 level="warning",
                 code="EVAL_RATIO_SUM",
                 field="eval_ratio",
-                message=f"기술+가격 비율의 합이 {tech + price:g}%입니다 (100%가 아님)",
+                message=f"Technical + price ratios sum to {tech + price:g}% (not 100%)",
             )
         )
 
@@ -355,7 +355,7 @@ def _parse_licenses(
                 level="warning",
                 code="MISSING_LICENSES",
                 field="required_licenses",
-                message="4자리 업종코드(면허 요건)를 찾지 못했습니다",
+                message="No 4-digit licence code (industry requirement) found",
             )
         )
 
@@ -376,7 +376,7 @@ def _parse_rules(
                     level="warning",
                     code="RULE_UNSPECIFIED",
                     field=field,
-                    message="공동수급/하도급 허용 여부를 문장에서 판별하지 못했습니다",
+                    message="Could not classify joint-supply/subcontracting from any sentence",
                 )
             )
         elif parsed.conflicts:
@@ -385,7 +385,7 @@ def _parse_rules(
                     level="warning",
                     code="RULE_CONFLICT",
                     field=field,
-                    message="서로 다른 내용의 문장이 함께 있습니다: "
+                    message="Conflicting sentences found: "
                     + " | ".join(parsed.conflicts),
                 )
             )

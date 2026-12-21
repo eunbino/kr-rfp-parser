@@ -1,4 +1,4 @@
-"""Joint supply (공동수급) and subcontracting (하도급) rule detection."""
+"""Joint-supply and subcontracting rule detection."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class RuleParse:
 
 
 def _decide(sentence: str) -> str | None:
-    """Classify one sentence. Priority: 금지/불허 > 허용/가능 > 제한."""
+    """Classify one sentence. Priority: negation > affirmation > limitation."""
     compact = re.sub(r"\s+", "", sentence)
     if any(phrase in compact for phrase in _NEGATIVE_PHRASES):
         return "not_allowed"

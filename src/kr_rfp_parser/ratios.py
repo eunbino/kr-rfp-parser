@@ -85,7 +85,7 @@ def parse_eval_ratio(
     tech_labeled: LabeledRatio | None = None,
     price_labeled: LabeledRatio | None = None,
 ) -> RatioResult:
-    """Extract the 기술/가격 evaluation ratio.
+    """Extract the technical/price evaluation ratio.
 
     Recognition order:
       1. ratio form ("기술:가격 = 7:3", "기술평가:가격평가 = 80:20")

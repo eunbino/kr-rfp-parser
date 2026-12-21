@@ -29,12 +29,12 @@ def round_won(value: Decimal) -> int:
 
 
 def base_amount_from_estimate(estimate_krw: int) -> int:
-    """기초금액 = 추정가격 + 부가가치세 10% (원 단위 반올림)."""
+    """Base amount = estimated price + 10% VAT, rounded to the won."""
     return round_won(Decimal(estimate_krw) * Decimal("1.1"))
 
 
 def estimate_from_base_amount(base_amount_krw: int) -> int:
-    """추정가격 = 기초금액 / 1.1 (원 단위 반올림)."""
+    """Estimated price = base amount / 1.1, rounded to the won."""
     return round_won(Decimal(base_amount_krw) / Decimal("1.1"))
 
 
@@ -53,16 +53,16 @@ def parse_krw_amount(value: str) -> int:
     and units below 천 (백, 십) are not supported.
     """
     if not isinstance(value, str) or not value.strip():
-        raise AmountParseError("빈 금액 문자열입니다")
+        raise AmountParseError("empty amount string")
     cleaned = strip_parentheticals(value)
     if "-" in cleaned or "−" in cleaned:
-        raise AmountParseError(f"음수 금액은 지원하지 않습니다: {value!r}")
+        raise AmountParseError(f"negative amounts are not supported: {value!r}")
     tokens = [
         (match.group(1), match.group(2), match.start(), match.end())
         for match in _TOKEN_RE.finditer(cleaned)
     ]
     if not tokens:
-        raise AmountParseError(f"숫자를 찾지 못했습니다: {value!r}")
+        raise AmountParseError(f"no number found: {value!r}")
 
     total = Decimal(0)
     for index, (number, unit, _start, _end) in enumerate(tokens):
@@ -74,9 +74,9 @@ def parse_krw_amount(value: str) -> int:
         total += quantity * multiplier
 
     if total != total.to_integral_value():
-        raise AmountParseError(f"원 단위 미만의 금액입니다: {value!r}")
+        raise AmountParseError(f"amount is below 1 KRW: {value!r}")
     if total <= 0:
-        raise AmountParseError(f"금액은 0보다 커야 합니다: {value!r}")
+        raise AmountParseError(f"amount must be greater than zero: {value!r}")
     return int(total)
 
 

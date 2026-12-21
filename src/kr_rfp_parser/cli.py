@@ -22,25 +22,25 @@ def read_input(path: str) -> str:
         except UnicodeDecodeError:
             continue
     raise UnicodeDecodeError(
-        "utf-8-sig/cp949", data, 0, len(data), "지원하는 인코딩으로 읽을 수 없습니다"
+        "utf-8-sig/cp949", data, 0, len(data), "unsupported encoding"
     )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kr-rfp-parse",
-        description="한국 공공입찰 공고문 텍스트에서 핵심 필드를 규칙 기반으로 추출합니다.",
+        description="Extract key fields from Korean public-procurement bid notices with fixed rules.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    parse_cmd = sub.add_parser("parse", help="공고문 텍스트 파일 1건을 파싱합니다")
-    parse_cmd.add_argument("input", help="텍스트 파일 경로 또는 표준입력('-')")
-    parse_cmd.add_argument("--pretty", action="store_true", help="JSON을 들여쓰기해 출력")
+    parse_cmd = sub.add_parser("parse", help="Parse one bid notice text file")
+    parse_cmd.add_argument("input", help="Path to a text file, or '-' for stdin")
+    parse_cmd.add_argument("--pretty", action="store_true", help="Indent JSON output")
     parse_cmd.add_argument(
         "--strict",
         action="store_true",
-        help="검증 오류(error)가 있으면 종료 코드 1을 반환",
+        help="Exit with code 1 if any error-level issue is found",
     )
     return parser
 
@@ -53,10 +53,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             text = read_input(args.input)
         except OSError as exc:
-            print(f"파일을 읽지 못했습니다: {exc}", file=sys.stderr)
+            print(f"Could not read file: {exc}", file=sys.stderr)
             return 2
         except UnicodeDecodeError as exc:
-            print(f"인코딩을 해석하지 못했습니다: {exc}", file=sys.stderr)
+            print(f"Could not decode file: {exc}", file=sys.stderr)
             return 2
 
         notice = parse_notice(text)
