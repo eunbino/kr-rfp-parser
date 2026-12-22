@@ -13,7 +13,8 @@ from .extractors import (
     first_by_field,
     notice_id_from_label,
 )
-from .licenses import extract_licenses
+from .critical import REVIEW_ISSUE_CODES, build_critical_checks
+from .licenses import LicenseHit, extract_license_hits
 from .money import (
     AmountParseError,
     base_amount_from_estimate,
@@ -21,8 +22,8 @@ from .money import (
     parse_krw_amount,
 )
 from .ratios import LabeledRatio, parse_eval_ratio
-from .models import ParseIssue, RfpNotice
-from .rules import parse_joint_supply, parse_subcontracting
+from .models import ParseIssue, RequiredLicense, RfpNotice
+from .rules import RuleParse, parse_joint_supply, parse_subcontracting
 from .text import normalize_text
 
 _STRONG_DEADLINE_WORDS = (
@@ -57,8 +58,9 @@ def parse_notice(text: str) -> RfpNotice:
     _parse_money(first, notice, issues)
     _parse_deadline(first, normalized, notice, issues)
     _parse_ratio(first, normalized, notice, issues)
-    _parse_licenses(normalized, notice, issues)
-    _parse_rules(normalized, notice, issues)
+    license_hits = _parse_licenses(normalized, notice, issues)
+    joint = _parse_rules(normalized, notice, issues)
+    _parse_critical(normalized, license_hits, joint, notice, issues)
 
     notice.issues = issues
     return notice
@@ -347,8 +349,11 @@ def _parse_licenses(
     normalized: str,
     notice: RfpNotice,
     issues: list[ParseIssue],
-) -> None:
-    notice.required_licenses = extract_licenses(normalized)
+) -> list[LicenseHit]:
+    hits = extract_license_hits(normalized)
+    notice.required_licenses = [
+        RequiredLicense(code=hit.code, name=hit.name) for hit in hits
+    ]
     if not notice.required_licenses:
         issues.append(
             ParseIssue(
@@ -358,15 +363,17 @@ def _parse_licenses(
                 message="No 4-digit licence code (industry requirement) found",
             )
         )
+    return hits
 
 
 def _parse_rules(
     normalized: str,
     notice: RfpNotice,
     issues: list[ParseIssue],
-) -> None:
+) -> RuleParse:
+    joint = parse_joint_supply(normalized)
     for field, parsed in (
-        ("joint_supply", parse_joint_supply(normalized)),
+        ("joint_supply", joint),
         ("subcontracting", parse_subcontracting(normalized)),
     ):
         setattr(notice, field, parsed.result)
@@ -389,3 +396,45 @@ def _parse_rules(
                     + " | ".join(parsed.conflicts),
                 )
             )
+    return joint
+
+
+def _parse_critical(
+    normalized: str,
+    license_hits: list[LicenseHit],
+    joint: RuleParse,
+    notice: RfpNotice,
+    issues: list[ParseIssue],
+) -> None:
+    """Attach confidence-guarded checks for the four disqualification items."""
+    checks = build_critical_checks(
+        normalized,
+        license_hits=license_hits,
+        joint_supply=joint,
+        eval_ratio=notice.eval_ratio,
+    )
+    notice.critical_checks = checks
+    for check in checks:
+        if not check.needs_review:
+            continue
+        source = check.source or {}
+        where_parts: list[str] = []
+        if source.get("page"):
+            where_parts.append(f"p.{source['page']}")
+        if source.get("section"):
+            where_parts.append(str(source["section"]))
+        if source.get("line"):
+            where_parts.append(f"line {source['line']}")
+        message = f"{check.label}: needs review (?) - {'; '.join(check.reasons)}"
+        if where_parts:
+            message += " | at " + " / ".join(where_parts)
+        if source.get("snippet"):
+            message += f" | {str(source['snippet'])[:80]}"
+        issues.append(
+            ParseIssue(
+                level="warning",
+                code=REVIEW_ISSUE_CODES[check.item],
+                field=f"critical_checks.{check.item}",
+                message=message,
+            )
+        )

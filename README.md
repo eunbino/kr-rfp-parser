@@ -75,6 +75,8 @@ data = parse_notice_dict(text)  # JSON-serialisable dict
 | `rules.subcontracting` | Same 4-state + evidence sentence |
 | `deadline` | ISO 8601, Asia/Seoul local time without offset |
 | `issues` | Validation findings (`error` / `warning`, code, field, message) |
+| `critical_checks` | Confidence-guarded verdicts (`O` / `X` / `?`) for four disqualification-critical items — see [Critical checks](#critical-checks) |
+| `needs_review` | `true` when any critical check is `?` |
 
 ## Parsing rules
 
@@ -120,17 +122,20 @@ is. Any other sum is rescaled to 100 with an `EVAL_RATIO_SCALED` warning.
 ### Licence codes
 
 Reads `1468 소프트웨어사업자`, `1468(소프트웨어사업자)`, `소프트웨어사업자(1468)`,
-and bare code lists such as `업종코드 : 0036, 0037`. A 4-digit number counts as
-a code only when followed by an industry suffix (사업자, 공사업, 용역업,
-설계업, 감리업, 제조업, 개발업, 서비스업, 업).
+`업종코드: 1468` and `소프트웨어 사업자(컴퓨터 관련 서비스사업, 1468)`, plus
+bare code lists such as `업종코드 : 0036, 0037`. A 4-digit number counts as a
+code only when it is tied to a name or listed after an industry name / upjong
+label; bare numbers on year-like phrases (`2026학년도`) are ignored. For
+labelled codes the nearest industry name is attached, even when it is split
+across a line break.
 
 ### Joint supply and subcontracting
 
 The text is split into sentences; the first sentence containing the keyword
 (공동수급, 공동도급, 컨소시엄 / 하도급) is classified:
 
-1. Negation first: 불허, 금지, 불가, 허용하지 않, 허용되지 않, 참여할 수 없, 구성할 수 없 → `not_allowed`
-2. Affirmation: 허용, 가능, 인정 → `allowed`
+1. Negation first: 불허, 금지, 불가(not 불가피), 허용하지 않, 허용되지 않, 허용 안(not 허용안내), 참여할 수 없, 구성할 수 없 → `not_allowed`
+2. Affirmation: 허용, 가능, 인정 → `allowed` (인정 inside 개인정보 or in a `실적 … 인정` scoring clause is not treated as an allowance)
 3. Limitation: 제한 → `restricted`
 4. No decision sentence → `unspecified`
 
@@ -146,6 +151,71 @@ parentheses does not match the date, a `WEEKDAY_MISMATCH` warning is emitted.
 Without a deadline label (or a value containing a date), the parser scans the
 body for lines containing `입찰마감`, `제출 마감`, `마감일시`, `제출기한` and
 similar. Lines with `공고마감`, `게시` or `개찰일시` are excluded.
+
+## Critical checks
+
+Four items decide disqualification before scoring. When the evidence is
+ambiguous, the parser refuses to assert `O` / `X` and returns `?` (needs
+review) with the reasons and the source location.
+
+| `item` | `O` | `X` | `?` (needs review) |
+| --- | --- | --- | --- |
+| `participation_license` | Required licence code confirmed | No restriction / no licence wording | Only bare codes without names, keyword without a code |
+| `joint_supply` | Allowed | Not allowed | Conflicting sentences, mode-qualified negation (`분담이행방식은 불허`), `제한`, undecidable |
+| `performance_scope` | Scope sentence found | No performance clause | Conflicting periods, table fragment only, no scope anchor |
+| `evaluation_table` | Weights confirmed (no detailed table) or intact table | — | Flattened table (isolated header tokens, bare number lines), total/rows not verified |
+
+Shape of one entry (`?` example):
+
+```json
+{
+  "item": "evaluation_table",
+  "label": "Evaluation criteria table",
+  "verdict": "?",
+  "needs_review": true,
+  "summary": "Evaluation criteria table needs review (flattened table)",
+  "reasons": [
+    "table header tokens (평가항목/배점 ...) sit on separate fragment lines",
+    "weight numbers sit on lines separate from their item names"
+  ],
+  "source": {
+    "page": 45,
+    "line": 2610,
+    "section": "가. 제안서 평가방법",
+    "snippet": "평가항목 및 배점기준에 의한 평가위원별 절대평가"
+  },
+  "details": {
+    "header_fragments": 5,
+    "bare_number_lines": 9,
+    "stated_total": 100,
+    "recovered_rows": [{"label": "경영상태", "weight": 10}]
+  }
+}
+```
+
+- `verdict` is `O` (confirmed present / allowed), `X` (confirmed absent / not
+  allowed) or `?` (needs review). Every `?` carries `reasons` and `source`.
+- `source.page` is filled only when the input text uses form-feed page breaks
+  (`\f`). Put `\f` between pages when converting HWP/HWPX/PDF to text and the
+  page number is reported directly.
+- `source.line` is the 1-based line in the input text, `section` is the nearest
+  heading above it, `snippet` is that line (plus the next one when short)
+  clipped to 160 characters.
+- `details.recovered_rows` is a best-effort pairing of item names and weights
+  from a flattened table. It is shown for context only and never upgrades the
+  verdict to `O`.
+- Each `?` also adds a `REVIEW_*` warning to `issues` with the same reasons and
+  location.
+
+### Guard rules added for real attachments
+
+- A negation or allowance tied to a mode or procedure (`분담이행`, `협정서`,
+  `중복`, `변경`, …) is not taken as the verdict for joint supply as a whole.
+- `최근 7년` startup-company credit-rating clauses are not counted as a
+  performance period; a real 3-year vs 5-year mismatch is still flagged `?`.
+- TOC lines (`[붙임 3호 서식]수행실적총괄표 53`) are ignored as evidence.
+- When a licence code list contains `또는`/`택1` alternatives, the summary says
+  so instead of implying both codes are required.
 
 ## Validation issues
 
@@ -169,6 +239,10 @@ similar. Lines with `공고마감`, `게시` or `개찰일시` are excluded.
 | `MISSING_LICENSES` | warning | No licence code found |
 | `RULE_UNSPECIFIED` | warning | Could not classify joint supply / subcontracting |
 | `RULE_CONFLICT` | warning | Several sentences give different classifications |
+| `REVIEW_PARTICIPATION_LICENSE` | warning | Participation licence check is `?` (needs review) |
+| `REVIEW_JOINT_SUPPLY` | warning | Joint-supply check is `?` (needs review) |
+| `REVIEW_PERFORMANCE_SCOPE` | warning | Performance-scope check is `?` (needs review) |
+| `REVIEW_EVALUATION_TABLE` | warning | Evaluation-table check is `?` (needs review) |
 
 ## Benchmark
 
@@ -202,7 +276,9 @@ a claim about accuracy on real notices.
 
 - Not an RFP proposal reader. It extracts fields from recurring labels and
   sentences in the notice itself.
-- Does not open PDF, HWP or XLSX files; convert to text first.
+- Does not open PDF, HWP or XLSX files; convert to text first. HWP/HWPX text
+  conversion flattens tables row by row, which is why flattened scoring tables
+  become `?` instead of `O`/`X`.
 - An amount without a label (`예산은 1억원이다`) stays empty.
 - Licence codes are extracted literally as 4 digits plus name; they are not
   checked against the KONEPS licence master or statute.
@@ -217,8 +293,9 @@ python -m pytest
 ```
 
 Unit tests cover notice numbers, amounts, evaluation weights, dates, licence
-codes, joint-supply/subcontracting rules, the fixture answers
-(`tests/test_golden.py`) and the CLI. GitHub Actions runs tests and the
+codes, joint-supply/subcontracting rules, the critical-check guard
+(`tests/test_critical.py`), the fixture answers (`tests/test_golden.py`) and
+the CLI. GitHub Actions runs tests and the
 benchmark on Python 3.10–3.13 (`.github/workflows/ci.yml`).
 
 MIT License · [Issues](https://github.com/eunbino/kr-rfp-parser/issues) · Contact: bidscope.kr@gmail.com

@@ -29,6 +29,29 @@ def strip_bullet(line: str) -> str:
     return _BULLET_RE.sub("", line).strip()
 
 
+def split_sentences_with_offsets(text: str) -> list[tuple[str, int]]:
+    """Split text like :func:`split_sentences` and keep each sentence's offset."""
+    sentences: list[tuple[str, int]] = []
+    line_start = 0
+    for line in text.split("\n"):
+        if line.strip():
+            pos = 0
+            for match in _SENTENCE_SPLIT_RE.finditer(line):
+                chunk = line[pos : match.start()]
+                part = chunk.strip()
+                if part:
+                    lead = len(chunk) - len(chunk.lstrip())
+                    sentences.append((part, line_start + pos + lead))
+                pos = match.end()
+            chunk = line[pos:]
+            part = chunk.strip()
+            if part:
+                lead = len(chunk) - len(chunk.lstrip())
+                sentences.append((part, line_start + pos + lead))
+        line_start += len(line) + 1
+    return sentences
+
+
 def split_sentences(text: str) -> list[str]:
     """Split normalized text into sentence-like units.
 
@@ -36,16 +59,7 @@ def split_sentences(text: str) -> list[str]:
     it is followed by whitespace and a non-digit, so dates such as
     ``2026. 12. 30. 10:00`` stay in one piece.
     """
-    sentences: list[str] = []
-    for line in text.split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        for part in _SENTENCE_SPLIT_RE.split(line):
-            part = part.strip()
-            if part:
-                sentences.append(part)
-    return sentences
+    return [part for part, _offset in split_sentences_with_offsets(text)]
 
 
 def strip_parentheticals(value: str) -> str:

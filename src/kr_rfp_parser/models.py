@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,41 @@ class RuleResult:
         return {"status": self.status, "evidence": self.evidence}
 
 
+@dataclass(frozen=True)
+class CriticalCheck:
+    """Confidence-guarded verdict for a disqualification-critical item.
+
+    ``verdict`` is ``"O"`` (confirmed present/allowed), ``"X"`` (confirmed
+    absent/not allowed) or ``"?"`` (needs review).  A ``"?"`` verdict always
+    carries at least one reason and a source location (1-based line, page
+    when the text uses form-feed page breaks, section heading and snippet).
+    """
+
+    item: str
+    label: str
+    verdict: str
+    summary: str
+    reasons: tuple[str, ...] = ()
+    source: dict[str, Any] | None = None
+    details: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def needs_review(self) -> bool:
+        return self.verdict == "?"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "item": self.item,
+            "label": self.label,
+            "verdict": self.verdict,
+            "needs_review": self.needs_review,
+            "summary": self.summary,
+            "reasons": list(self.reasons),
+            "source": self.source,
+            "details": self.details,
+        }
+
+
 @dataclass
 class RfpNotice:
     """Structured view of one bid notice."""
@@ -88,10 +123,14 @@ class RfpNotice:
     deadline: str | None = None
     deadline_raw: str | None = None
     issues: list[ParseIssue] = field(default_factory=list)
+    critical_checks: list[CriticalCheck] = field(default_factory=list)
     schema_version: str = SCHEMA_VERSION
 
     def has_errors(self) -> bool:
         return any(issue.level == "error" for issue in self.issues)
+
+    def needs_review(self) -> bool:
+        return any(check.needs_review for check in self.critical_checks)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -112,4 +151,6 @@ class RfpNotice:
             "deadline": self.deadline,
             "deadline_raw": self.deadline_raw,
             "issues": [issue.to_dict() for issue in self.issues],
+            "critical_checks": [check.to_dict() for check in self.critical_checks],
+            "needs_review": self.needs_review(),
         }

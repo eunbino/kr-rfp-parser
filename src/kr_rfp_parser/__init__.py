@@ -1,6 +1,7 @@
 """Deterministic parser for Korean public procurement bid notice text."""
 
 from .models import (
+    CriticalCheck,
     EvalRatio,
     ParseIssue,
     RequiredLicense,
@@ -9,9 +10,10 @@ from .models import (
 )
 from .parser import parse_notice, parse_notice_dict
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
+    "CriticalCheck",
     "EvalRatio",
     "ParseIssue",
     "RequiredLicense",
